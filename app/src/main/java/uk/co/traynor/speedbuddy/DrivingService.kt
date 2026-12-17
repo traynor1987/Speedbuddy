@@ -33,6 +33,7 @@ data class DriveState(
     val awaitingBoundary: Boolean = false, val coverageTiles: Int = 0, val targetTiles: Int = 0,
     val turns: List<TurnLimit> = emptyList(), val alertPositionFresh: Boolean = true,
     val averageSection: ActiveAverageSection? = null,
+    val mockFix: Boolean = false,
     val roadDecisionElapsedMs: Long? = null,val pendingConfirmedLimit: Boolean = false,
     val pendingLimitAnchor: Fix?=null,val pendingLimitDistanceM: Double=0.0,
     val roadCacheRevision: Long = 0L,val boundaryAvailable: Boolean = false,val correctionMessage: String = "",
@@ -78,7 +79,7 @@ object DriveBus {
         publish(current.copy(limitMph=null,limitPresentation=LimitDecision(null,reason="Unavailable: transition presentation expired"),upcoming=null),"transition expired")
     }
     /** Location ownership remains in [DrivingService]; projection consumers get every useful speed promptly. */
-    @Synchronized fun publishLocationSpeed(speedMph: Double?, fix: Fix) {
+    @Synchronized fun publishLocationSpeed(speedMph: Double?, fix: Fix, mockFix: Boolean = false) {
         if(mutable.value.fix?.let { it.elapsedMs>=fix.elapsedMs }==true) {
             RoadDecisionFlight.recorder.record(FlightStage.REJECTED,DriveState(fix=fix,speedMph=speedMph),"gps rejected",SystemClock.elapsedRealtime());return
         }
@@ -88,7 +89,7 @@ object DriveBus {
         val prior=mutable.value
         val fits=PendingDrivingEvidence.fits(prior,fix)
         val pendingLimit=prior.limitMph.takeIf { fits }
-        publish(prior.copy(active = true, speedMph = speedMph, fix = fix,limitMph=pendingLimit,
+        publish(prior.copy(active = true, speedMph = speedMph, fix = fix, mockFix = mockFix,limitMph=pendingLimit,
             road=prior.road.takeIf { fits },sourceLimitMph=prior.sourceLimitMph.takeIf { fits },
             pendingConfirmedLimit=fits && (prior.limitDecision?.assumed==false || prior.pendingConfirmedLimit),
             pendingLimitAnchor=PendingDrivingEvidence.anchor(prior).takeIf { fits },
@@ -286,14 +287,16 @@ class DrivingService : Service(), LocationListener {
         if (stopped || !fixQueue.accepts(fix,now)) {
             RoadDecisionFlight.recorder.record(FlightStage.REJECTED,DriveState(fix=fix),"gps rejected",now);return
         }
+        @Suppress("DEPRECATION")
+        val mockFix = if (Build.VERSION.SDK_INT >= 31) location.isMock else location.isFromMockProvider
         val speed = speedFilter.update(fix, now)
-        fixQueue.offer(fix,speed)
+        fixQueue.offer(fix, speed, mockFix)
         if (!ready) {
             RoadDecisionFlight.recorder.record(FlightStage.GPS,DriveState(active=true,fix=fix,speedMph=speed),"gps accepted",now)
-            DriveBus.set(DriveBus.state.value.copy(active=true,speedMph=speed,fix=fix,status="Loading saved road data",mapStatus=mapStatus))
+            DriveBus.set(DriveBus.state.value.copy(active=true,speedMph=speed,fix=fix,mockFix=mockFix,status="Loading saved road data",mapStatus=mapStatus))
             return
         }
-        DriveBus.publishLocationSpeed(speed, fix)
+        DriveBus.publishLocationSpeed(speed, fix, mockFix)
         schedulePresentationExpiry()
         startProcessing()
     }
@@ -388,7 +391,9 @@ class DrivingService : Service(), LocationListener {
                     liveRoadResponse=LiveRoadSample(fix,response)
                     val latest=DriveBus.state.value.fix
                     if(latest!=null && liveRoadResponse?.forFix(latest)!=null) {
-                        fixQueue.retry(DrivingFixQueue.Frame(latest,DriveBus.state.value.speedMph));startProcessing()
+                        val state = DriveBus.state.value
+                        fixQueue.retry(DrivingFixQueue.Frame(latest, state.speedMph, state.mockFix))
+                        startProcessing()
                     }
                 }
             }
@@ -412,7 +417,7 @@ class DrivingService : Service(), LocationListener {
             val overspeedSignal=settings.getBoolean("overspeed",false) && overspeed.update(speed,alertLimit,tolerance)
             val age=local.roads.firstOrNull { it.road.id==road?.road?.id }?.let { (wallNow-it.fetchedAt).coerceAtLeast(0) }
             val wanted=RoadTiles.covering(fix.point)
-            DriveBus.set(DriveState(active=true,speedMph=speed,limitMph=limit,fix=fix,road=road,alert=alert,decision=cameraDecision,
+            DriveBus.set(DriveState(active=true,speedMph=speed,limitMph=limit,fix=fix,mockFix=frame.mockFix,road=road,alert=alert,decision=cameraDecision,
                 dataAgeMs=age,status=when { speed==null -> "GPS speed unavailable";limit==null -> "Road limit unknown";else -> "" },
                 overspeed=settings.getBoolean("overspeed",false) && overspeed.isOver(speed,alertLimit,tolerance),mapStatus=mapStatus,
                 upcoming=upcoming,publicCameraCount=publicCameras.size,userCameraCount=userCameras.size,importedCameraCount=importedCount,importedNearbyCount=importedNearby.size,
@@ -450,7 +455,7 @@ class DrivingService : Service(), LocationListener {
             }.getOrElse {
                 DriveLimitResult(fix,null,null,LimitDecision(null,reason="Unavailable: local decision failure; continuity could not be evaluated"),null)
             }.let { it.copy(decision=it.decision.copy(reason=it.decision.reason+"; local road lookup failed")) }
-            DriveBus.set(fallback.applyTo(DriveBus.state.value).copy(speedMph=speed,alert=null,
+            DriveBus.set(fallback.applyTo(DriveBus.state.value).copy(speedMph=speed,mockFix=frame.mockFix,alert=null,
                 decision=CameraDecision(null,null,false,"Local road lookup failed"),
                 overspeed=false,alertPositionFresh=false,turns=emptyList(),mapStatus="Local decision failure: ${e.message}"))
             schedulePresentationExpiry()

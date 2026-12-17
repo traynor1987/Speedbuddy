@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[2]
 class CurrentAcceptanceDocsTest(unittest.TestCase):
     def test_acceptance_notes_identify_current_candidate_and_pending_road_test(self):
         text=(ROOT/'docs/OWNER_ACCEPTANCE.md').read_text()
-        self.assertIn('0.4.0 / code 20',text)
+        self.assertIn('0.4.1 / code 21',text)
         self.assertIn('PR #7',text)
         self.assertIn('Physical road acceptance: PENDING',text)
         self.assertIn('owner-build.json',text)

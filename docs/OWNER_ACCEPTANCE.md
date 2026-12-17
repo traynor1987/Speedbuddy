@@ -1,8 +1,10 @@
 # Speed Buddy 0.4.0 owner acceptance
 
-Candidate: **0.4.0 / code 20**, package `uk.co.traynor.speedbuddy`, branch `feat/regional-offline-road-data-0.4.0`, PR #7 open/draft/unmerged.
+Candidate: **0.4.1 / code 21**, package `uk.co.traynor.speedbuddy`, branch `feat/regional-offline-road-data-0.4.0`, PR #7 open/draft/unmerged.
 
 **Physical road acceptance: PENDING.** Automated validation does not establish posted-limit accuracy, camera coverage, battery behaviour or Android Auto device acceptance. Earlier failed road tests are not superseded by green CI.
+
+Confirm the original-key 0.4.1 build upgrades code 20 in place with regional packs and corrections intact. With the compatible original-key NovaOS build, verify a confirmed limit on a real drive, the lack of a shared limit during a pending transition or stale GPS fix, and the separately authorised map fallback. Use a passenger for observations or remain parked when operating either app.
 
 ## Exact build identity and installation
 

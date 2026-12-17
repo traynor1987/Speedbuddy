@@ -15,7 +15,10 @@ class DrivingFixQueueTest {
         assertFalse(q.current(fix(3000),8001))
     }
     @Test fun liveResponseCanRetryOnlyItsOwnStillCurrentFrame() {
-        val q=DrivingFixQueue();q.offer(fix(1000),20.0);val frame=q.take()!!
+        val q=DrivingFixQueue()
+        q.offer(fix(1000),20.0,mockFix=true)
+        val frame=q.take()!!
+        assertTrue(frame.mockFix)
         q.retry(frame);assertEquals(frame,q.take())
         q.offer(fix(2000),25.0);q.retry(frame)
         assertEquals(2000L,q.take()!!.fix.elapsedMs)

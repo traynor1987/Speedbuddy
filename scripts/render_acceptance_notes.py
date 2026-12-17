@@ -6,7 +6,7 @@ import re
 def render(source_sha: str, instructions: str) -> str:
     if not re.fullmatch(r'[0-9a-f]{40}', source_sha):
         raise ValueError('Invalid exact source SHA')
-    if '0.4.0 / code 20' not in instructions or 'Physical road acceptance: PENDING' not in instructions:
+    if '0.4.1 / code 21' not in instructions or 'Physical road acceptance: PENDING' not in instructions:
         raise ValueError('Acceptance instructions do not identify the current pending candidate')
     return f'Exact source commit: `{source_sha}`\n\n'+instructions
 
