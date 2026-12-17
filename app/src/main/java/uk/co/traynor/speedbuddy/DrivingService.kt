@@ -32,6 +32,7 @@ data class DriveState(
     val awaitingBoundary: Boolean = false, val coverageTiles: Int = 0, val targetTiles: Int = 0,
     val turns: List<TurnLimit> = emptyList(), val alertPositionFresh: Boolean = true,
     val averageSection: ActiveAverageSection? = null,
+    val mockFix: Boolean = false,
     val roadCacheRevision: Long = 0L,val boundaryAvailable: Boolean = false,val correctionMessage: String = "",
 )
 object DriveBus { private val mutable = MutableStateFlow(DriveState()); val state = mutable.asStateFlow(); fun set(state: DriveState) { mutable.value = state } }
@@ -180,6 +181,8 @@ class DrivingService : Service(), LocationListener {
         DriveBus.set(DriveBus.state.value.copy(active = true, status = "Waiting for GPS"))
         return START_NOT_STICKY
     }
+    private var latestFixIsMock = false
+
     override fun onLocationChanged(location: Location) {
         val now = SystemClock.elapsedRealtime()
         val fix = Fix(GeoPoint(location.latitude, location.longitude), location.accuracy.toDouble(),
@@ -187,9 +190,13 @@ class DrivingService : Service(), LocationListener {
             if (Build.VERSION.SDK_INT >= 26 && location.hasSpeedAccuracy()) location.speedAccuracyMetersPerSecond.toDouble() else null,
             if (location.hasBearing()) location.bearing.toDouble() else null, location.elapsedRealtimeNanos / 1_000_000)
         if (now - fix.elapsedMs !in 0..5000) return
+        @Suppress("DEPRECATION")
+        val mockFix = if (Build.VERSION.SDK_INT >= 31) location.isMock else location.isFromMockProvider
+        latestFixIsMock = mockFix
+        if (mockFix) DriveBus.set(DriveBus.state.value.copy(mockFix = true))
         val speed = speedFilter.update(fix, now)
         if (!ready) {
-            DriveBus.set(DriveBus.state.value.copy(active=true,speedMph=speed,fix=fix,status="Loading saved road data",mapStatus=mapStatus))
+            DriveBus.set(DriveBus.state.value.copy(active=true,speedMph=speed,fix=fix,mockFix=mockFix,limitDecision=null,status="Loading saved road data",mapStatus=mapStatus))
             return
         }
         if (processing?.isActive == true) return // Conflate fixes; never queue a growing list of location work.
@@ -237,7 +244,7 @@ class DrivingService : Service(), LocationListener {
                 val overspeedSignal=settings.getBoolean("overspeed",false) && overspeed.update(speed,alertLimit,tolerance)
                 val age=local.roads.firstOrNull { it.road.id==road?.road?.id }?.let { (wallNow-it.fetchedAt).coerceAtLeast(0) }
                 val wanted=RoadTiles.covering(fix.point)
-                DriveBus.set(DriveState(active=true,speedMph=speed,limitMph=limit,fix=fix,road=road,alert=alert,decision=cameraDecision,
+                DriveBus.set(DriveState(active=true,speedMph=speed,limitMph=limit,fix=fix,mockFix=mockFix || latestFixIsMock,road=road,alert=alert,decision=cameraDecision,
                     dataAgeMs=age,status=when { speed==null -> "GPS speed unavailable";limit==null -> "Road limit unknown";else -> "" },
                     overspeed=settings.getBoolean("overspeed",false) && overspeed.isOver(speed,alertLimit,tolerance),mapStatus=mapStatus,
                     upcoming=upcoming,publicCameraCount=publicCameras.size,userCameraCount=userCameras.size,importedCameraCount=importedCount,importedNearbyCount=importedNearby.size,
